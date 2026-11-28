@@ -310,19 +310,60 @@ function renderMetas() {
   if (!editing('#guardar')) $('#guardar').value = cfg().guardar || 0;
   $('#recs').innerHTML = D.recs.length ? D.recs.map(r => `<div class="rec-row"><span class="av" style="--c:${CAT[r.categoria] ? CAT[r.categoria].c : '#888'}">${icon(r.categoria)}</span><span class="grow">${esc(r.nome)}<small>dia ${r.dia} · ${esc(r.cartao)} · ${esc((CAT[r.categoria] || CAT.outros).nome)}</small></span><span class="amt">${V(brl.format(+r.valor))}</span><button class="x" type="button" data-rec="${esc(r.id)}" aria-label="Remover ${esc(r.nome)}">×</button></div>`).join('') : '<p class="empty" style="padding:4px 0">Nenhum recorrente ainda.</p>';
   if (!editing('#recF')) { $('#rc').innerHTML = catOpts('assinaturas'); $('#rk').innerHTML = cardOpts(cartao1()); }
-  renderAtalho();
+  renderAtalho(); renderPush();
   $('#conta').textContent = 'Conectado como ' + ((API.sessao() && API.sessao().user && API.sessao().user.email) || '—') + '.';
   renderEcon();
 }
 function renderAtalho() {
-  const u = API.url + '/rest/v1/rpc/registrar_gasto';
+  const u = API.url + '/functions/v1/gasto';
   $('#atalho').innerHTML = D.token ? `<p class="cfg-h">Endereço (URL)</p><div class="code"><span>${esc(u)}</span><button type="button" data-copy="${esc(u)}">Copiar</button></div>
     <p class="cfg-h">Chave do app (apikey)</p><div class="code"><span>${esc(API.chave)}</span><button type="button" data-copy="${esc(API.chave)}">Copiar</button></div>
     <p class="cfg-h">Sua chave secreta (p_token)</p><div class="code"><span>${esc(D.token)}</span><button type="button" data-copy="${esc(D.token)}">Copiar</button></div>
-    <p class="sub" style="margin-top:8px">Na etapa do Atalho eu te passo o passo a passo para montar a automação com esses três dados. Gerar de novo invalida a chave anterior.</p>
+    <p class="sub" style="margin-top:8px">No Atalho: ação "Obter Conteúdo do URL" com este endereço, método POST, cabeçalho apikey e corpo JSON com p_token, p_valor, p_loja e p_cartao. Gerar de novo invalida a chave anterior.</p>
     <button class="btn sec" type="button" id="gerarTok">Gerar nova chave</button>`
     : `<p class="sub">Ainda não há chave. Gere quando for montar o Atalho.</p><button class="btn" type="button" id="gerarTok">Gerar chave do Atalho</button>`;
 }
+// ---------- notificações (Web Push) ----------
+const b64u = s => { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+const instalado = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+async function pushEstado() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return instalado() ? 'sem-suporte' : 'instalar';
+  if (Notification.permission === 'denied') return 'negado';
+  try { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); return sub && Notification.permission === 'granted' ? 'ativo' : 'inativo'; }
+  catch (e) { return 'inativo'; }
+}
+async function renderPush() {
+  const st = await pushEstado(), el = $('#push');
+  const T = {
+    instalar: '<p class="sub">Para receber notificações no iPhone, abra o Cota pelo <b>ícone na tela de início</b> (Safari → Compartilhar → Adicionar à Tela de Início) e volte aqui.</p>',
+    'sem-suporte': '<p class="sub">Este aparelho não aceita notificações de apps da web. No iPhone, é preciso iOS 16.4 ou mais novo.</p>',
+    negado: '<p class="sub">As notificações foram bloqueadas. Libere em Ajustes → Notificações → Cota e volte aqui.</p>',
+    inativo: '<button class="btn" type="button" id="pushOn">Ativar notificações</button>',
+    ativo: '<p class="sub" style="color:var(--ok);font-weight:700">Ativadas neste aparelho.</p><div class="acts" style="justify-content:flex-start"><button class="btn" type="button" id="pushTest">Enviar teste</button><button class="btn sec" type="button" id="pushOff">Desativar</button></div>'
+  };
+  el.innerHTML = T[st] || T.inativo;
+}
+async function ativarPush() {
+  const key = (window.COTA_CONFIG || {}).VAPID_PUBLIC_KEY; if (!key) throw new Error('Falta a chave de notificações no config.js.');
+  const perm = await Notification.requestPermission(); if (perm !== 'granted') throw new Error('Permissão negada. Libere em Ajustes → Notificações → Cota.');
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(key)});
+  const k = sub.toJSON();
+  await API.gravar('push_destinos', {endpoint: k.endpoint, p256dh: k.keys.p256dh, auth: k.keys.auth}, 'endpoint');
+}
+async function desativarPush() {
+  const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription();
+  if (sub) { await API.apagar('push_destinos', 'endpoint=eq.' + encodeURIComponent(sub.endpoint)).catch(() => {}); await sub.unsubscribe(); }
+}
+$('#push').addEventListener('click', e => {
+  if (e.target.closest('#pushOn')) acao(async () => { await ativarPush(); await renderPush(); }, 'Notificações ativadas. Toque em "Enviar teste".');
+  if (e.target.closest('#pushOff')) acao(async () => { await desativarPush(); await renderPush(); }, 'Notificações desativadas neste aparelho.');
+  if (e.target.closest('#pushTest')) acao(async () => {
+    const s = API.sessao(); const r = await fetch(API.url + '/functions/v1/gasto', {method: 'POST', headers: {apikey: API.chave, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json'}, body: '{"teste":true}'});
+    const j = await r.json().catch(() => ({})); if (!j.ok) throw new Error('Teste falhou: ' + (j.erro || j.message || ('erro ' + r.status)));
+  }, 'Teste enviado. A notificação deve chegar em segundos.');
+});
+
 function renderEcon() {
   $('#metaTot').textContent = brl0.format(metaTotal());
   const ent = tot(cfg().entradas), contas = tot(cfg().contas), g = +cfg().guardar || 0, teto = ent - contas - g, L = metaTotal();
@@ -358,6 +399,7 @@ async function carregar() {
     perfil.config = Object.assign({}, CFG0, perfil.config || {});
     D = {perfil, tx, regras:Object.fromEntries(regras.map(r => [r.loja, r])), pagos:Object.fromEntries(pagos.map(p => [p.chave, p.pago])), recs, token:D.token};
     salvarCache(); sync(''); renderAll(); if (view === 'metas') renderMetas();
+    if (perfil.config.orcamento !== metaTotal() || !perfil.config.cotas || CATS.some(c => perfil.config.cotas[c.id] !== (+meta(c.id) || 0))) salvarPerfil();
   } catch (e) {
     sync(D.perfil ? 'offline' : '');
     if (e.status === 401) return mostrarLogin();
@@ -367,6 +409,7 @@ async function carregar() {
 let salvarCfgT;
 function salvarPerfil() {
   clearTimeout(salvarCfgT);
+  if (D.perfil) { D.perfil.config.orcamento = metaTotal(); D.perfil.config.cotas = Object.fromEntries(CATS.map(c => [c.id, +meta(c.id) || 0])); } // usados nas notificações
   salvarCfgT = setTimeout(() => acao(() => API.alterar('perfil', 'user_id=eq.' + D.perfil.user_id, {config:D.perfil.config, metas:D.perfil.metas, atualizado:new Date().toISOString()})), 700);
 }
 
