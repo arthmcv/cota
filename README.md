@@ -1,6 +1,6 @@
 # Cota
 
-*Seu dinheiro, cota por cota.* App pessoal de finanças (PWA) do Arthur.
+*Seu dinheiro na medida.* App de finanças pessoais (PWA). Cada pessoa cria a própria conta e só vê os próprios dados.
 
 - **App:** HTML, CSS e JavaScript puros, hospedados no GitHub Pages. Instala no iPhone pelo Safari → Compartilhar → Adicionar à Tela de Início.
 - **Dados:** Supabase (Postgres) com Row Level Security. Cada usuário só vê os próprios dados.
@@ -20,6 +20,6 @@
 2. Supabase → **Authentication → URL Configuration** → *Site URL* = `https://arthmcv.github.io/cota/`.
 3. GitHub → **Settings → Pages** → *Deploy from a branch* → `main` / `(root)`.
 4. Abra `https://arthmcv.github.io/cota/`, crie a conta, confirme o e-mail e entre.
-5. Depois de criar a sua conta: Supabase → **Authentication → Sign In / Providers** → desligue *Allow new users to sign up*.
+5. Para controlar quem entra: Supabase → **Authentication → Sign In / Providers** → *Allow new users to sign up*. Com ele desligado, convide pessoas em **Authentication → Users → Invite user** (o convite cai na tela de criar senha do app).
 
 Nunca coloque a chave `sb_secret_…` neste repositório.

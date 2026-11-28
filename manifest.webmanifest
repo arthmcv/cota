@@ -1,7 +1,7 @@
 {
   "name": "Cota",
   "short_name": "Cota",
-  "description": "Seu dinheiro, cota por cota.",
+  "description": "Seu dinheiro na medida.",
   "lang": "pt-BR",
   "start_url": "./",
   "scope": "./",

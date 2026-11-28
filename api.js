@@ -58,12 +58,29 @@ window.CotaAPI = (() => {
     }
   }
 
+  const voltar = () => location.origin + location.pathname;
+  // Links dos e-mails (confirmação, convite, recuperação) chegam com a sessão no #hash
+  function sessaoDoLink() {
+    const h = new URLSearchParams(location.hash.replace(/^#/, ''));
+    if (h.get('error_description')) { history.replaceState(null, '', voltar()); return {erro: traduz(h.get('error_description').replace(/\+/g, ' '))}; }
+    if (!h.get('access_token')) return null;
+    let user = null;
+    try { const p = JSON.parse(atob(h.get('access_token').split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); user = {id: p.sub, email: p.email}; } catch (e) {}
+    guardar({access_token: h.get('access_token'), refresh_token: h.get('refresh_token'),
+      expires_at: +h.get('expires_at') || Math.floor(Date.now() / 1000) + (+h.get('expires_in') || 3600), user});
+    history.replaceState(null, '', voltar());
+    return {tipo: h.get('type') || 'signup'};
+  }
+
   return {
     configurado: !!(U && K && !/COLE_AQUI/.test(U + K)),
     url: U, chave: K,
     sessao: () => s,
     entrar: async (email, senha) => { guardar(sessao(await auth('token?grant_type=password', { email, password: senha }))); return s; },
-    cadastrar: (email, senha) => auth('signup', { email, password: senha }),
+    cadastrar: (email, senha) => auth('signup?redirect_to=' + encodeURIComponent(voltar()), { email, password: senha }),
+    recuperar: email => auth('recover?redirect_to=' + encodeURIComponent(voltar()), { email }),
+    novaSenha: async senha => chamar(U + '/auth/v1/user', { method: 'PUT', headers: { apikey: K, Authorization: 'Bearer ' + await token(), 'Content-Type': 'application/json' }, body: JSON.stringify({ password: senha }) }),
+    sessaoDoLink,
     sair: async () => {
       try { if (s) await chamar(U + '/auth/v1/logout', { method: 'POST', headers: { apikey: K, Authorization: 'Bearer ' + s.access_token } }); } catch (e) {}
       guardar(null);

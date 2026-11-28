@@ -1,6 +1,6 @@
 // Cota — service worker: guarda os arquivos do app para abrir rápido e sem internet.
 // Os dados (Supabase) nunca passam por este cache.
-const VERSAO = 'cota-v1';
+const VERSAO = 'cota-v2';
 const ARQUIVOS = ['./', 'index.html', 'styles.css', 'config.js', 'api.js', 'app.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => {

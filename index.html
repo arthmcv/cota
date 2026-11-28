@@ -22,17 +22,18 @@
 <!-- ============ LOGIN ============ -->
 <section class="login" id="login" hidden>
   <div>
-    <div class="brand"><svg aria-hidden="true"><use href="#sym"/></svg><div><b>Cota</b><small>Seu dinheiro, cota por cota.</small></div></div>
+    <div class="brand"><svg aria-hidden="true"><use href="#sym"/></svg><div><b>Cota</b><small>Seu dinheiro na medida.</small></div></div>
     <div class="box">
       <h2 id="loginT">Entrar</h2>
       <p class="sub" id="loginS">Use o e-mail e a senha da sua conta Cota.</p>
       <form id="loginF">
         <label class="field">E-mail<input id="le" type="email" autocomplete="username" required></label>
-        <label class="field">Senha<input id="lp" type="password" autocomplete="current-password" minlength="6" required></label>
+        <label class="field" id="lpF">Senha<input id="lp" type="password" autocomplete="current-password" minlength="6" required></label>
         <p class="msg" id="loginMsg" hidden></p>
         <button class="btn wide" type="submit" id="loginB">Entrar</button>
       </form>
       <button class="linkbtn" type="button" id="loginToggle">Ainda não tenho conta</button>
+      <button class="linkbtn" type="button" id="esqueci" style="display:block">Esqueci minha senha</button>
     </div>
   </div>
 </section>

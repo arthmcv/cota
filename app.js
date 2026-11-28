@@ -57,17 +57,18 @@ const autoCat = raw => { const u = String(raw || '').toUpperCase(); for (const [
 const pretty = r => String(r).replace(/^(SUMUP|STONE|PAG|PAGSEGURO|MP|EC|PICPAY|IZ)\s*\*\s*/i, '').replace(/[\s-]*\d{3,}$/, '').replace(/\*/g, ' ')
   .toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase()).trim() || r;
 
-// ---------- configuração padrão (a do Arthur) ----------
-const CFG0 = {
-  nome: 'Arthur',
-  entradas: [{nome:'Pai', valor:6300, dia:1}, {nome:'Mãe', valor:1000, dia:1}],
-  contas: [{nome:'Condomínio + água', valor:450, dia:10}, {nome:'Gás (média)', valor:100, dia:15},
-           {nome:'Vivo (internet e celular)', valor:196, dia:20}, {nome:'Fotos da formatura', valor:250, dia:25}],
-  cartoes: {Nubank:{lim:null, fecha:20, vence:27}, C6:{lim:1200, fecha:31, vence:5}},
-  guardar: 0
-};
-const CARD_LOOK = {Nubank:{c:'#7a1fc7', sig:'Nu'}, C6:{c:'light-dark(#222222,#7A7A7A)', sig:'C6'}, Pix:{c:'var(--warn)', sig:'Px'}};
-const cardLook = k => CARD_LOOK[k] || {c:'#7d7461', sig:String(k).slice(0,2)};
+// ---------- configuração padrão: vazia (cada pessoa cadastra a sua em Metas → Seu dinheiro) ----------
+const CFG0 = {nome:'', entradas:[], contas:[], cartoes:{}, guardar:0};
+const sem = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const LOOKS = [[/^nu/, '#7a1fc7', 'Nu'], [/^c6/, 'light-dark(#222222,#7A7A7A)', 'C6'], [/^inter/, '#ff7a00', 'In'], [/^itau/, '#ec7000', 'It'],
+  [/^bradesco/, '#cc092f', 'Br'], [/^santander/, '#ec0000', 'Sa'], [/^(bb|bancodobrasil)/, '#f5c400', 'BB'], [/^caixa/, '#005ca9', 'Cx'],
+  [/^(xp|rico)/, '#111111', 'XP'], [/^picpay/, '#21c25e', 'PP'], [/^mercadopago/, '#00a6e8', 'MP'], [/^pix/, 'var(--warn)', 'Px']];
+const CORES = ['#2f62c4', '#2e9a5e', '#a03f7c', '#7d7461', '#0d7680'];
+const cardLook = k => { const n = sem(k); for (const [re, c, sig] of LOOKS) if (re.test(n)) return {c, sig};
+  let h = 0; for (const ch of n) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return {c: CORES[h % CORES.length], sig: String(k).slice(0, 2)}; };
+// liga o nome que vem do Apple Pay ("Nubank Ultravioleta", "Itaú Personnalité") ao cartão cadastrado ("Nubank", "Itaú")
+const cartaoCfg = nm => { const cs = (D.perfil && D.perfil.config.cartoes) || {}; if (cs[nm]) return nm;
+  const n = sem(nm); for (const k of Object.keys(cs)) { const kk = sem(k); if (kk && (n.includes(kk) || kk.includes(n))) return k; } return nm; };
 
 // ---------- datas ----------
 const hoje = () => new Date();
@@ -100,7 +101,7 @@ const cur = () => MONTHS[sel];
 
 function txBase(t) {
   const [y, m, d] = t.data.split('-').map(Number);
-  return {id:t.id, y, m:m - 1, d, v:+t.valor, loja:t.loja, categoria:t.categoria, cartao:t.cartao, fonte:t.fonte, parcela:t.parcela};
+  return {id:t.id, y, m:m - 1, d, v:+t.valor, loja:t.loja, categoria:t.categoria, cartao:cartaoCfg(t.cartao), fonte:t.fonte, parcela:t.parcela};
 }
 function recVirtuais() {
   const out = [];
@@ -110,7 +111,7 @@ function recVirtuais() {
     for (let i = Math.max(mi(iy, im - 1), NOWI - 13); i <= NOWI; i++) {
       const [y, m] = ym(i), d = Math.min(r.dia, dim(y, m));
       if (i === NOWI && d > NOWD) continue;
-      out.push({id:'rec-' + r.id + '-' + i, rec:r.id, y, m, d, v:+r.valor, loja:r.nome, categoria:r.categoria, cartao:r.cartao, fonte:'recorrente'});
+      out.push({id:'rec-' + r.id + '-' + i, rec:r.id, y, m, d, v:+r.valor, loja:r.nome, categoria:r.categoria, cartao:cartaoCfg(r.cartao), fonte:'recorrente'});
     }
   }
   return out;
@@ -157,7 +158,7 @@ const editing = s => document.activeElement && document.activeElement.closest(s)
 function renderHeader() {
   const h = T.getHours();
   $('#greet').textContent = h < 12 ? 'Bom dia,' : h < 18 ? 'Boa tarde,' : 'Boa noite,';
-  $('#nome').textContent = cfg().nome || 'Arthur';
+  $('#nome').textContent = cfg().nome || 'tudo bem?';
   $('#months').innerHTML = MONTHS.map(([y, m], i) => `<button type="button" aria-pressed="${i === sel}" data-i="${i}">${MESES[m]}${i === MONTHS.length - 1 ? ' · atual' : ''}</button>`).join('');
   $('#months').scrollLeft = $('#months').scrollWidth;
   document.body.classList.toggle('oculto', oculto); $('#eye').setAttribute('aria-pressed', oculto); $('#eyeSlash').toggleAttribute('hidden', !oculto);
@@ -231,7 +232,7 @@ function renderCash() {
   const seg = [[tot(contas, 'v'), 'var(--ghost)'], ...fat.map(f => [f.v, cardLook(f.cartao).c]), [pix, 'var(--warn)'], [Math.max(0, sobra), 'var(--ok)']];
   const base = Math.max(ent, saida, 1), st_ = e => pago(e) ? 'pago' : 'a pagar · dia ' + e.d;
   $('#cash').innerHTML = `<div class="split" style="height:18px">${seg.map(([v, c]) => `<i style="width:${v / base * 100}%;--c:${c}"></i>`).join('')}</div>
-  <div class="cl"><span>Entradas <small>${cfg().entradas.map(e => esc(e.nome)).join(' + ')}</small></span><b style="color:var(--ok)">${V('+ ' + brl.format(ent))}</b></div>
+  <div class="cl"><span>Entradas <small>${cfg().entradas.length ? cfg().entradas.map(e => esc(e.nome)).join(' + ') : 'cadastre em Metas'}</small></span><b style="color:var(--ok)">${V('+ ' + brl.format(ent))}</b></div>
   <div class="cl"><span>Contas fixas <small>${contas.filter(pago).length} de ${contas.length} pagas</small></span>${V('− ' + brl.format(tot(contas, 'v')))}</div>
   ${fat.map(f => `<div class="cl"><span>Fatura ${esc(f.cartao)} <small>${st_(f)}${f.fechada ? '' : ' · ainda aberta'}</small></span>${V('− ' + brl.format(f.v))}</div>`).join('')}
   <div class="cl"><span>Pix e avulsos</span>${V('− ' + brl.format(pix))}</div>
@@ -240,6 +241,7 @@ function renderCash() {
 }
 function renderCards() {
   $('#cardsSub').textContent = 'Situação hoje, ' + NOWD + '/' + MESES[T.getMonth()] + '.';
+  if (!Object.keys(cfg().cartoes).length) { $('#cards').innerHTML = '<p class="empty" style="padding:0">Cadastre seus cartões em <a href="#metas">Metas → Seu dinheiro</a> para ver faturas e limites.</p>'; return; }
   $('#cards').innerHTML = Object.entries(cfg().cartoes).map(([k, C]) => {
     const L = cardLook(k), openI = vencIdx({cartao:k, y:T.getFullYear(), m:T.getMonth(), d:NOWD}), fo = fechaDe(k, openI);
     const aberta = fatura(k, openI), fe = {k:key(...ym(openI - 1)) + '|fatura|' + k, i:openI - 1, d:+C.vence};
@@ -271,7 +273,8 @@ function renderRel() {
   $('#fontes').innerHTML = `<div class="split">${F.map(([k, , c]) => `<i style="width:${sum(tx.filter(t => t.fonte === k)) / g * 100}%;--c:${c}"></i>`).join('')}</div>` + F.map(([k, n, c]) => { const t = tx.filter(u => u.fonte === k); return `<div class="row-h"><span><b style="color:${c === 'var(--ghost)' ? 'var(--mute)' : c}">${n}</b> <small>${t.length} ${t.length === 1 ? 'gasto' : 'gastos'}</small></span><b>${V(brl.format(sum(t)))}</b></div>`; }).join('');
 }
 function catOpts(v) { return (v === 'pendente' ? '<option value="" selected>A classificar</option>' : '') + CATS.map(c => `<option value="${c.id}"${c.id === v ? ' selected' : ''}>${esc(c.nome)}</option>`).join(''); }
-function cardOpts(v) { return Object.keys(cfg().cartoes).concat(['Pix']).map(k => `<option${k === v ? ' selected' : ''}>${esc(k)}</option>`).join(''); }
+const cartao1 = () => Object.keys(cfg().cartoes)[0] || 'Pix';
+function cardOpts(v) { const ks = Object.keys(cfg().cartoes).concat(['Pix']); if (v && !ks.includes(v)) ks.unshift(v); return ks.map(k => `<option${k === v ? ' selected' : ''}>${esc(k)}</option>`).join(''); }
 const FONTE = {aprox:['Apple Pay', 'ap'], banco:['Banco', ''], recorrente:['Recorrente', ''], manual:['Manual', ''], pix:['Pix', '']};
 function renderTx() {
   const [y, m] = cur(), q = $('#q').value.trim().toLowerCase(), fc = $('#fcat').value;
@@ -291,18 +294,22 @@ function renderMetas() {
   $('#rings').innerHTML = bc.map(c => `<div class="ring"><svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="21" fill="none" stroke="var(--line)" stroke-width="6"/><circle cx="26" cy="26" r="21" fill="none" stroke="${pctColor(c.p)}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${Math.min(1, c.p) * C} ${C}"/></svg><p>${esc(c.nome)}<small>${Math.round(c.p * 100)}% · ${V(brl0.format(c.v))} de ${V(brl0.format(meta(c.id)))}</small></p></div>`).join('');
   if (!editing('#metas')) $('#metas').innerHTML = CATS.map(c => `<div class="meta-row"><label for="m-${c.id}"><span class="av" style="--c:${c.c}">${icon(c.id)}</span>${esc(c.nome)}</label><input id="m-${c.id}" data-id="${c.id}" type="number" inputmode="decimal" min="0" step="10" value="${meta(c.id)}"></div>`).join('');
   if (!editing('#cfg')) {
-    const inp = (path, v, type, lab, ph) => `<input type="${type}" data-p="${path}" value="${esc(v ?? '')}" aria-label="${esc(lab)}"${type === 'number' ? ' inputmode="decimal" min="0"' : ''}${ph ? ` placeholder="${ph}"` : ''}>`;
-    $('#cfg').innerHTML = `<p class="cfg-h">Entradas do mês</p><div class="cfg-lab"><span>De quem</span><span>Valor</span><span>Dia</span></div>` +
-      cfg().entradas.map((e, i) => `<div class="cfg-row">${inp('entradas.' + i + '.nome', e.nome, 'text', 'Nome da entrada')}${inp('entradas.' + i + '.valor', e.valor, 'number', 'Valor de ' + e.nome)}${inp('entradas.' + i + '.dia', e.dia, 'number', 'Dia de ' + e.nome)}</div>`).join('') +
-      `<p class="cfg-h">Contas fixas (boletos)</p><div class="cfg-lab"><span>Conta</span><span>Valor</span><span>Vence</span></div>` +
-      cfg().contas.map((e, i) => `<div class="cfg-row">${inp('contas.' + i + '.nome', e.nome, 'text', 'Nome da conta')}${inp('contas.' + i + '.valor', e.valor, 'number', 'Valor de ' + e.nome)}${inp('contas.' + i + '.dia', e.dia, 'number', 'Vencimento de ' + e.nome)}</div>`).join('') +
-      `<p class="cfg-h">Cartões</p>` +
-      Object.entries(cfg().cartoes).map(([k, c]) => `<p class="cfg-k">${esc(k)}</p><div class="cfg-lab"><span>Limite</span><span>Fecha dia</span><span>Vence</span></div><div class="cfg-row">${inp('cartoes.' + k + '.lim', c.lim, 'number', 'Limite ' + k, 'a definir')}${inp('cartoes.' + k + '.fecha', c.fecha, 'number', 'Fechamento ' + k)}${inp('cartoes.' + k + '.vence', c.vence, 'number', 'Vencimento ' + k)}</div>`).join('') +
-      `<p class="sub" style="margin-top:8px">Fecha dia 31 = último dia do mês.</p>`;
+    const inp = (path, v, type, lab, ph) => `<input type="${type}" data-p="${esc(path)}" value="${esc(v ?? '')}" aria-label="${esc(lab)}"${type === 'number' ? ' inputmode="decimal" min="0"' : ''}${ph ? ` placeholder="${ph}"` : ''}>`;
+    const x = (what, i, lab) => `<button class="x" type="button" data-rm="${what}" data-i="${esc(i)}" aria-label="Remover ${esc(lab)}">×</button>`;
+    const add = (what, txt) => `<button class="linkbtn" type="button" data-add="${what}">+ ${txt}</button>`;
+    $('#cfg').innerHTML = `<p class="cfg-h">Seu nome</p><div class="cfg-row one">${inp('nome', cfg().nome, 'text', 'Seu nome', 'Como quer ser chamado')}</div>` +
+      `<p class="cfg-h">Entradas do mês</p>` + (cfg().entradas.length ? `<div class="cfg-lab"><span>De onde vem</span><span>Valor</span><span>Dia</span><span></span></div>` : '') +
+      cfg().entradas.map((e, i) => `<div class="cfg-row">${inp('entradas.' + i + '.nome', e.nome, 'text', 'Nome da entrada')}${inp('entradas.' + i + '.valor', e.valor, 'number', 'Valor de ' + e.nome)}${inp('entradas.' + i + '.dia', e.dia, 'number', 'Dia de ' + e.nome)}${x('entradas', i, e.nome)}</div>`).join('') + add('entradas', 'Adicionar entrada') +
+      `<p class="cfg-h">Contas fixas (boletos)</p>` + (cfg().contas.length ? `<div class="cfg-lab"><span>Conta</span><span>Valor</span><span>Vence</span><span></span></div>` : '') +
+      cfg().contas.map((e, i) => `<div class="cfg-row">${inp('contas.' + i + '.nome', e.nome, 'text', 'Nome da conta')}${inp('contas.' + i + '.valor', e.valor, 'number', 'Valor de ' + e.nome)}${inp('contas.' + i + '.dia', e.dia, 'number', 'Vencimento de ' + e.nome)}${x('contas', i, e.nome)}</div>`).join('') + add('contas', 'Adicionar conta') +
+      `<p class="cfg-h">Cartões de crédito</p>` +
+      Object.entries(cfg().cartoes).map(([k, c]) => `<div class="cfg-kh"><p class="cfg-k">${esc(k)}</p>${x('cartoes', k, k)}</div><div class="cfg-lab"><span>Limite</span><span>Fecha dia</span><span>Vence</span><span></span></div><div class="cfg-row">${inp('cartoes.' + k + '.lim', c.lim, 'number', 'Limite ' + k, 'a definir')}${inp('cartoes.' + k + '.fecha', c.fecha, 'number', 'Fechamento ' + k)}${inp('cartoes.' + k + '.vence', c.vence, 'number', 'Vencimento ' + k)}<span></span></div>`).join('') +
+      `<div class="cfg-row one addcard"><input id="novoCartao" type="text" maxlength="30" placeholder="Nome do cartão (ex.: Nubank, Itaú)" aria-label="Nome do novo cartão"><button class="btn sec" type="button" data-add="cartoes">Adicionar</button></div>` +
+      `<p class="sub" style="margin-top:8px">Use o nome do banco no cartão: o app liga os pagamentos do Apple Pay pelo nome. Fecha dia 31 = último dia do mês.</p>`;
   }
   if (!editing('#guardar')) $('#guardar').value = cfg().guardar || 0;
   $('#recs').innerHTML = D.recs.length ? D.recs.map(r => `<div class="rec-row"><span class="av" style="--c:${CAT[r.categoria] ? CAT[r.categoria].c : '#888'}">${icon(r.categoria)}</span><span class="grow">${esc(r.nome)}<small>dia ${r.dia} · ${esc(r.cartao)} · ${esc((CAT[r.categoria] || CAT.outros).nome)}</small></span><span class="amt">${V(brl.format(+r.valor))}</span><button class="x" type="button" data-rec="${esc(r.id)}" aria-label="Remover ${esc(r.nome)}">×</button></div>`).join('') : '<p class="empty" style="padding:4px 0">Nenhum recorrente ainda.</p>';
-  if (!editing('#recF')) { $('#rc').innerHTML = catOpts('assinaturas'); $('#rk').innerHTML = cardOpts('Nubank'); }
+  if (!editing('#recF')) { $('#rc').innerHTML = catOpts('assinaturas'); $('#rk').innerHTML = cardOpts(cartao1()); }
   renderAtalho();
   $('#conta').textContent = 'Conectado como ' + ((API.sessao() && API.sessao().user && API.sessao().user.email) || '—') + '.';
   renderEcon();
@@ -347,7 +354,7 @@ async function carregar() {
       API.ler('recorrentes', 'select=*&order=dia.asc')
     ]);
     let perfil = perfis[0];
-    if (!perfil) perfil = (await API.inserir('perfil', {config:CFG0, metas:{}}))[0];
+    if (!perfil) { const em = ((API.sessao() || {}).user || {}).email || ''; const nm = em.split('@')[0].split(/[._-]/)[0]; perfil = (await API.inserir('perfil', {config:{...CFG0, nome: nm ? nm[0].toUpperCase() + nm.slice(1) : ''}, metas:{}}))[0]; }
     perfil.config = Object.assign({}, CFG0, perfil.config || {});
     D = {perfil, tx, regras:Object.fromEntries(regras.map(r => [r.loja, r])), pagos:Object.fromEntries(pagos.map(p => [p.chave, p.pago])), recs, token:D.token};
     salvarCache(); sync(''); renderAll(); if (view === 'metas') renderMetas();
@@ -364,38 +371,49 @@ function salvarPerfil() {
 }
 
 // ---------- login ----------
-let modoCadastro = false;
-function mostrarLogin(msg) {
-  $('#app').hidden = true; $('#login').hidden = false;
-  if (msg) { $('#loginMsg').textContent = msg; $('#loginMsg').hidden = false; }
+let modo = 'entrar'; // entrar | cadastro | esqueci | nova
+const TXT = {
+  entrar: ['Entrar', 'Use o e-mail e a senha da sua conta Cota.', 'Entrar', 'Ainda não tenho conta'],
+  cadastro: ['Criar conta', 'Crie sua conta com e-mail e uma senha de pelo menos 6 caracteres.', 'Criar conta', 'Já tenho conta'],
+  esqueci: ['Recuperar senha', 'Digite seu e-mail: vamos mandar um link para você criar uma senha nova.', 'Enviar link', 'Voltar para entrar'],
+  nova: ['Nova senha', 'Escolha a senha que você vai usar para entrar no Cota.', 'Salvar senha', '']
+};
+function modoLogin(m, msg, err) {
+  modo = m; const t = TXT[m];
+  $('#loginT').textContent = t[0]; $('#loginS').textContent = t[1]; $('#loginB').textContent = t[2];
+  $('#loginToggle').textContent = t[3]; $('#loginToggle').hidden = !t[3];
+  $('#esqueci').hidden = m !== 'entrar';
+  $('#le').closest('label').hidden = m === 'nova'; $('#le').required = m !== 'nova';
+  $('#lpF').hidden = m === 'esqueci'; $('#lp').required = m !== 'esqueci';
+  $('#lp').autocomplete = m === 'entrar' ? 'current-password' : 'new-password';
+  const box = $('#loginMsg'); box.hidden = !msg; box.textContent = msg || ''; box.className = 'msg' + (err ? ' err' : '');
 }
+function mostrarLogin(msg, err) { $('#app').hidden = true; $('#login').hidden = false; if (msg) modoLogin(modo === 'nova' ? 'nova' : 'entrar', msg, err); }
 function mostrarApp() { $('#login').hidden = true; $('#app').hidden = false; }
-$('#loginToggle').addEventListener('click', () => {
-  modoCadastro = !modoCadastro;
-  $('#loginT').textContent = modoCadastro ? 'Criar conta' : 'Entrar';
-  $('#loginS').textContent = modoCadastro ? 'Crie sua conta com e-mail e uma senha de pelo menos 6 caracteres.' : 'Use o e-mail e a senha da sua conta Cota.';
-  $('#loginB').textContent = modoCadastro ? 'Criar conta' : 'Entrar';
-  $('#loginToggle').textContent = modoCadastro ? 'Já tenho conta' : 'Ainda não tenho conta';
-  $('#lp').autocomplete = modoCadastro ? 'new-password' : 'current-password';
-  $('#loginMsg').hidden = true;
-});
+$('#loginToggle').addEventListener('click', () => modoLogin(modo === 'entrar' ? 'cadastro' : 'entrar'));
+$('#esqueci').addEventListener('click', () => modoLogin('esqueci'));
 $('#loginF').addEventListener('submit', async e => {
   e.preventDefault();
-  const email = $('#le').value.trim(), senha = $('#lp').value, b = $('#loginB'), msg = $('#loginMsg');
-  if (!API.configurado) { msg.textContent = 'O app ainda não foi ligado ao Supabase (config.js).'; msg.className = 'msg err'; msg.hidden = false; return; }
-  b.disabled = true; msg.hidden = true;
+  const email = $('#le').value.trim(), senha = $('#lp').value, b = $('#loginB');
+  if (!API.configurado) return modoLogin(modo, 'O app ainda não foi ligado ao Supabase (config.js).', true);
+  b.disabled = true;
   try {
-    if (modoCadastro) {
+    if (modo === 'cadastro') {
       const r = await API.cadastrar(email, senha);
       if (r && r.access_token) { await API.entrar(email, senha); iniciar(); }
-      else { msg.textContent = 'Conta criada! Abra o e-mail de confirmação, toque no link e depois volte aqui para entrar.'; msg.className = 'msg'; msg.hidden = false; $('#loginToggle').click(); msg.hidden = false; }
+      else modoLogin('entrar', 'Conta criada! Abra o e-mail de confirmação, toque no link e você volta para cá já com a conta ativa.');
+    } else if (modo === 'esqueci') {
+      await API.recuperar(email);
+      modoLogin('entrar', 'Se esse e-mail tiver conta, chegou um link para criar uma senha nova. Abra no iPhone.');
+    } else if (modo === 'nova') {
+      await API.novaSenha(senha); $('#lp').value = ''; modo = 'entrar'; toast('Senha salva.'); iniciar();
     } else { await API.entrar(email, senha); $('#lp').value = ''; iniciar(); }
-  } catch (err) { msg.textContent = err.message; msg.className = 'msg err'; msg.hidden = false; }
+  } catch (err) { modoLogin(modo, err.message, true); }
   finally { b.disabled = false; }
 });
 $('#sair').addEventListener('click', async () => {
   await API.sair(); try { localStorage.removeItem(CACHE); } catch (e) {}
-  D = {perfil:null, tx:[], regras:{}, pagos:{}, recs:[], token:null}; mostrarLogin();
+  D = {perfil:null, tx:[], regras:{}, pagos:{}, recs:[], token:null}; modoLogin('entrar'); mostrarLogin();
 });
 
 // ---------- eventos do app ----------
@@ -419,13 +437,29 @@ $('#novos').addEventListener('click', e => {
 $('#q').addEventListener('input', renderTx); $('#fcat').addEventListener('change', renderTx);
 $('#metas').addEventListener('input', e => { const i = e.target.closest('input'); if (!i) return; const v = parseFloat(i.value); if (v >= 0) { D.perfil.metas = {...metasU(), [i.dataset.id]:v}; renderHero(); renderMetas(); salvarPerfil(); } });
 $('#cfg').addEventListener('input', e => {
-  const i = e.target.closest('input'); if (!i) return;
+  const i = e.target.closest('input[data-p]'); if (!i) return;
   const p = i.dataset.p.split('.'), k = p.pop(); let o = cfg(); p.forEach(s => o = o[s]);
   if (i.type === 'number') {
     if (k === 'lim' && i.value === '') o[k] = null;
     else { const v = parseFloat(i.value); if (!(v >= 0)) return; o[k] = (k === 'dia' || k === 'fecha' || k === 'vence') ? Math.min(31, Math.max(1, Math.round(v))) : v; }
   } else o[k] = i.value.slice(0, 40);
   recomputar(); renderEcon(); salvarPerfil();
+});
+$('#cfg').addEventListener('click', e => {
+  const rm = e.target.closest('[data-rm]'), ad = e.target.closest('[data-add]'); if (!rm && !ad) return;
+  const c = cfg();
+  if (rm) {
+    if (rm.dataset.confirm !== '1') { rm.dataset.confirm = '1'; rm.textContent = '?'; rm.classList.add('danger'); toast('Toque de novo para remover.'); setTimeout(() => { if (rm.isConnected) { rm.dataset.confirm = ''; rm.textContent = '×'; rm.classList.remove('danger'); } }, 3000); return; }
+    const w = rm.dataset.rm, i = rm.dataset.i;
+    if (w === 'cartoes') delete c.cartoes[i]; else c[w].splice(+i, 1);
+  } else {
+    const w = ad.dataset.add;
+    if (w === 'entradas') c.entradas.push({nome:'', valor:0, dia:1});
+    if (w === 'contas') c.contas.push({nome:'', valor:0, dia:10});
+    if (w === 'cartoes') { const n = $('#novoCartao').value.replace(/[.]/g, ' ').trim().slice(0, 30); if (!n) { $('#novoCartao').focus(); return; } if (c.cartoes[n]) { toast('Esse cartão já existe.'); return; } c.cartoes[n] = {lim:null, fecha:1, vence:10}; }
+  }
+  document.activeElement && document.activeElement.blur(); recomputar(); renderMetas(); salvarPerfil();
+  if (ad && ad.dataset.add !== 'cartoes') { const ins = $('#cfg').querySelectorAll(`[data-p^="${ad.dataset.add}."]`); const last = ins[ins.length - 3]; if (last) last.focus(); }
 });
 $('#guardar').addEventListener('input', e => { const v = parseFloat(e.target.value); if (v >= 0) { cfg().guardar = v; renderEcon(); salvarPerfil(); } });
 $('#recF').addEventListener('submit', e => {
@@ -451,7 +485,7 @@ const dlg = $('#dlg'); let editId = null;
 function abrirDlg(t) {
   editId = t ? t.id : null;
   $('#frm').reset(); $('#dlgT').textContent = t ? 'Editar gasto' : 'Novo gasto';
-  $('#fc').innerHTML = catOpts(t ? t.cat : 'alimentacao'); $('#fk').innerHTML = cardOpts(t ? t.cartao : 'Nubank');
+  $('#fc').innerHTML = catOpts(t ? t.cat : 'alimentacao'); $('#fk').innerHTML = cardOpts(t ? t.cartao : cartao1());
   $('#fv').value = t ? t.v : ''; $('#fd').value = t ? t.loja : '';
   $('#fdt').value = t ? iso(t.y, t.m, t.d) : iso(T.getFullYear(), T.getMonth(), NOWD);
   const del = $('#del'); del.hidden = !t; del.textContent = 'Apagar'; del.dataset.confirm = '';
@@ -503,7 +537,10 @@ function iniciar() {
   try { const c = JSON.parse(localStorage.getItem(CACHE)); if (c && c.perfil) { D = c; renderAll(); } } catch (e) {}
   route(); carregar();
 }
-if (!API.configurado) mostrarLogin('Falta ligar o app ao Supabase: preencha o config.js.');
-else if (API.sessao()) iniciar();
+const link = API.configurado ? API.sessaoDoLink() : null;
+if (!API.configurado) mostrarLogin('Falta ligar o app ao Supabase: preencha o config.js.', true);
+else if (link && link.erro) { modoLogin('entrar', link.erro + ' Peça um link novo.', true); mostrarLogin(); }
+else if (link && (link.tipo === 'recovery' || link.tipo === 'invite')) { modoLogin('nova', link.tipo === 'invite' ? 'Bem-vindo ao Cota! Crie sua senha para começar.' : ''); mostrarLogin(); }
+else if (API.sessao()) { if (link) toast('E-mail confirmado. Bem-vindo ao Cota!'); iniciar(); }
 else mostrarLogin();
 }

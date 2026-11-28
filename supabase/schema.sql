@@ -74,6 +74,14 @@ alter table public.pagamentos    enable row level security;
 alter table public.recorrentes   enable row level security;
 alter table public.atalho_tokens enable row level security;  -- sem policy: ninguém lê pela API
 
+-- Permissões da API: só usuários logados acessam as tabelas (e o RLS limita às próprias linhas)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.perfil, public.transacoes, public.regras,
+  public.pagamentos, public.recorrentes to authenticated;
+revoke all on public.perfil, public.transacoes, public.regras, public.pagamentos,
+  public.recorrentes, public.atalho_tokens from anon;
+revoke all on public.atalho_tokens from authenticated;
+
 do $$
 declare t text;
 begin
