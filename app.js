@@ -42,15 +42,15 @@ const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
 CAT.pendente = {id:'pendente', nome:'A classificar', c:'#8a9694', meta:0};
 // palavras-chave (a ordem importa: a primeira que bater vale)
 const AUTO = [
-  [/AMAZON|MERCADOLIVRE|MERCADO LIVRE|MAGALU|MAGAZINE|SHOPEE|SHEIN|RENNER|RIACHUELO|C&A|ZARA|NETSHOES|CENTAURO|DECATHLON/, 'compras'],
-  [/IFOOD|RAPPI|ZE DELIVERY|AIQFOME/, 'delivery'],
-  [/UBER|^99 |99APP|99 TECNOLOGIA|POSTO|SHELL|IPIRANGA|PETROBRAS|ESTAPAR|ESTACIONA|METRO|SPTRANS|BILHETE/, 'transporte'],
+  [/AMAZON|MERCADOLIVRE|MERCADO LIVRE|MAGALU|MAGAZINE|SHOPEE|SHEIN|RENNER|RIACHUELO|C&A|ZARA|NETSHOES|CENTAURO|DECATHLON|KABUM|VIVARA|SEPHORA|CASIO|PANDORA|O BOTICARIO|BOTICARIO|NATURA/, 'compras'],
+  [/IFOOD|IFD\*|RAPPI|ZE DELIVERY|AIQFOME/, 'delivery'],
+  [/UBER|^99 |99APP|99 TECNOLOGIA|POSTO|SHELL|IPIRANGA|PETROBRAS|ESTAPAR|ESTACIONA|PARKING|\bPARK\b|METRO|SPTRANS|BILHETE|SEM PARAR|CONECTCAR|VELOE/, 'transporte'],
   [/DROGA|RAIA|FARMA|PANVEL|PACHECO|PAGUE MENOS|SMART ?FIT|ACADEMIA|BODYTECH|LABORAT|CLINICA/, 'saude'],
-  [/NETFLIX|SPOTIFY|APPLE\.COM|ICLOUD|DISNEY|PRIME VIDEO|MAX\.COM|HBO|YOUTUBE|DEEZER|GLOBOPLAY|CHATGPT|OPENAI|CLAUDE|ANTHROPIC/, 'assinaturas'],
+  [/NETFLIX|SPOTIFY|APPLE\.COM|ICLOUD|DISNEY|PRIME VIDEO|MAX\.COM|HBO|YOUTUBE|DEEZER|GLOBOPLAY|CHATGPT|OPENAI|CLAUDE|ANTHROPIC|GOOGLE.*ONE|GOOGLE \*YOUTUBE|AMAZON PRIME|PRIMEVIDEO/, 'assinaturas'],
   [/CANTINA|BOMBON|DOCE|PADARIA|PANIF|LANCH|CAFE|CAFÉ|STARBUCKS|SORVET|ACAI|AÇAI|CHOCOLAT|CACAU SHOW|KOPENHAGEN/, 'lanches'],
   [/MERCAD|CARREFOUR|PAO DE ACUCAR|PÃO DE AÇÚCAR|HORTI|ATACAD|ASSAI|OXXO|MINUTO|EXTRA|DIA BRASIL|SONDA|ST MARCHE|EMPORIO|HIROTA/, 'mercado'],
   [/REST|GRILL|BURGER|BURGUER|PIZZ|SUSHI|\bBAR\b|CHOPP|CHURRASC|COZINHA|BISTRO|OUTBACK|MADERO|MCDONALD|MC DONALD|BK |BURGER KING|SUBWAY|HABIB|SPOLETO|COCO BAMBU/, 'alimentacao'],
-  [/CINE|SYMPLA|INGRESSO|TEATRO|EVENTIM|SHOW|PARQUE/, 'lazer'],
+  [/CINE|SYMPLA|INGRESSO|TEATRO|EVENTIM|SHOW|PARQUE|AIRBNB|DECOLAR|BOOKING|HOTEL|POUSADA|STEAM|PLAYSTATION|XBOX|NINTENDO|GAMES/, 'lazer'],
   [/LIVRARIA|PAPELARIA|KALUNGA|EDUCACAO|EDUCAÇÃO|CURSO|SANAR|MEDCEL|MEDWAY|ESTRATEGIA|AFYA/, 'estudos']
 ];
 const autoCat = raw => { const u = String(raw || '').toUpperCase(); for (const [re, c] of AUTO) if (re.test(u)) return c; return null; };
@@ -569,6 +569,93 @@ $('#del').addEventListener('click', () => {
   if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Toque para confirmar'; return; }
   const id = editId; dlg.close();
   acao(async () => { await API.apagar('transacoes', 'id=eq.' + id); D.tx = D.tx.filter(t => t.id !== id); renderAll(); }, 'Gasto apagado.');
+});
+
+// ---------- importar fatura (CSV) ----------
+// Lê o CSV do Nubank (date,title,amount) e o do C6 (Data de Compra;...;Descrição;Parcela;...;Valor (em R$)), e formatos parecidos.
+function lerCSV(txt) {
+  txt = txt.replace(/^﻿/, '');
+  const prim = txt.split(/\r?\n/).find(l => l.trim()) || '';
+  const sep = (prim.match(/;/g) || []).length > (prim.match(/,/g) || []).length ? ';' : (prim.match(/\t/g) || []).length > (prim.match(/,/g) || []).length ? '\t' : ',';
+  const linhas = []; let row = [], cel = '', q = false;
+  for (let i = 0; i < txt.length; i++) {
+    const c = txt[i];
+    if (q) { if (c === '"') { if (txt[i + 1] === '"') { cel += '"'; i++; } else q = false; } else cel += c; }
+    else if (c === '"') q = true;
+    else if (c === sep) { row.push(cel); cel = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && txt[i + 1] === '\n') i++; row.push(cel); if (row.some(x => x.trim())) linhas.push(row); row = []; cel = ''; }
+    else cel += c;
+  }
+  row.push(cel); if (row.some(x => x.trim())) linhas.push(row);
+  return linhas;
+}
+const numBR = s => { s = String(s || '').replace(/[^\d,.-]/g, ''); if (!s) return NaN; if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); else if ((s.match(/\./g) || []).length > 1) s = s.replace(/\./g, ''); return parseFloat(s); };
+function dataISO(s) {
+  s = String(s || '').trim(); let m;
+  if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return `${m[1]}-${m[2]}-${m[3]}`;
+  if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/))) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; }
+  return null;
+}
+function interpretar(linhas) {
+  const h = linhas[0].map(x => sem(x));
+  const col = (...res) => { for (const re of res) { const i = h.findIndex(x => re.test(x)); if (i >= 0) return i; } return -1; };
+  const iD = col(/^datadecompra/, /^data/, /^date/), iT = col(/^descri/, /^title/, /estabelecimento/, /^historico/, /^lancamento/, /^nome$/);
+  const iV = col(/valoremr/, /^valorrs/, /^amount/, /^valor$/, /^valor/), iP = col(/^parcela/);
+  if (iD < 0 || iT < 0 || iV < 0) throw new Error('Não reconheci as colunas do arquivo. Ele precisa ter data, descrição e valor.');
+  const out = [];
+  for (const l of linhas.slice(1)) {
+    const data = dataISO(l[iD]), v = numBR(l[iV]); let loja = String(l[iT] || '').trim(), parcela = null;
+    if (!data || !loja || !isFinite(v)) continue;
+    const m = loja.match(/^(.*?)(?:\s+-\s+Parcela|\s+-)\s+(\d{1,2})\/(\d{1,2})$/i);
+    if (m) { loja = m[1].trim(); parcela = (+m[2]) + '/' + (+m[3]); }
+    if (iP >= 0) { const p = String(l[iP] || '').match(/(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})/); if (p && +p[2] > 1) parcela = (+p[1]) + '/' + (+p[2]); }
+    out.push({data, valor:Math.round(Math.abs(v) * 100) / 100, credito:v < 0 || /pagamento recebido|estorno|cr[eé]dito de/i.test(loja), loja:loja.slice(0, 120), parcela});
+  }
+  if (!out.length) throw new Error('Não encontrei lançamentos neste arquivo.');
+  return out;
+}
+let IMP = [];
+function renderImp() {
+  const k = $('#impCard').value, ex = new Set(D.tx.map(t => t.data + '|' + (+t.valor).toFixed(2)));
+  IMP.forEach(r => { r.dup = ex.has(r.data + '|' + r.valor.toFixed(2)); });
+  const marcados = IMP.filter(r => r.on), tot = marcados.reduce((s, r) => s + r.valor, 0);
+  $('#impResumo').innerHTML = `<b>${marcados.length}</b> de ${IMP.length} para importar · ${V(brl.format(tot))} no ${esc(k)}` +
+    (IMP.some(r => r.dup) ? ` · ${IMP.filter(r => r.dup).length} já estavam no app` : '') + (IMP.some(r => r.credito) ? ` · ${IMP.filter(r => r.credito).length} pagamentos/estornos ignorados` : '');
+  $('#impLista').innerHTML = IMP.map((r, i) => {
+    const cat = catDe({loja:r.loja, categoria:null}), [y, m, d] = r.data.split('-');
+    const tag = r.credito ? '<span class="tag">pagamento/estorno</span>' : r.dup ? '<span class="tag">já existe</span>' : cat === 'pendente' ? '<span class="tag">a classificar</span>' : '';
+    return `<label class="imp-row${r.on ? '' : ' off'}"><input type="checkbox" data-i="${i}"${r.on ? ' checked' : ''}><span class="av" style="--c:${CAT[cat].c}">${icon(cat)}</span><span class="grow">${esc(pretty(r.loja))}${r.parcela ? ' <small style="display:inline">' + esc(r.parcela) + '</small>' : ''}<small>${d}/${m} · ${esc(CAT[cat].nome)} ${tag}</small></span><span class="amt">${V(brl.format(r.valor))}</span></label>`;
+  }).join('');
+  $('#impOk').textContent = marcados.length ? 'Importar ' + marcados.length + (marcados.length === 1 ? ' gasto' : ' gastos') : 'Nada para importar';
+  $('#impOk').disabled = !marcados.length;
+}
+$('#impBtn').addEventListener('click', () => $('#impFile').click());
+$('#impFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const txt = await f.text();
+    IMP = interpretar(lerCSV(txt));
+    const ks = Object.keys(cfg().cartoes), nm = sem(f.name + ' ' + txt.slice(0, 300));
+    const guess = ks.find(k => nm.includes(sem(k))) || (/datadecompra|finaldocartao/.test(nm) ? ks.find(k => /c6/.test(sem(k))) : null) || ks[0] || 'Pix';
+    $('#impCard').innerHTML = cardOpts(guess);
+    const ex = new Set(D.tx.map(t => t.data + '|' + (+t.valor).toFixed(2)));
+    IMP.forEach(r => { r.on = !r.credito && !ex.has(r.data + '|' + r.valor.toFixed(2)); });
+    $('#impNome').textContent = f.name; renderImp();
+    try { $('#imp').showModal(); } catch (err) { $('#imp').setAttribute('open', ''); }
+  } catch (err) { toast(err.message || 'Não consegui ler o arquivo.', true); }
+});
+$('#impCard').addEventListener('change', renderImp);
+$('#impLista').addEventListener('change', e => { const c = e.target.closest('input[data-i]'); if (!c) return; IMP[+c.dataset.i].on = c.checked; renderImp(); });
+$('#impTodos').addEventListener('click', () => { const novo = !IMP.filter(r => !r.credito).every(r => r.on); IMP.forEach(r => { if (!r.credito) r.on = novo && !r.dup; }); renderImp(); });
+$('#impCancel').addEventListener('click', () => $('#imp').close());
+$('#impOk').addEventListener('click', () => {
+  const k = $('#impCard').value, rows = IMP.filter(r => r.on).map(r => ({data:r.data, valor:r.valor, loja:r.loja, cartao:k, fonte:k === 'Pix' ? 'pix' : 'banco', parcela:r.parcela}));
+  if (!rows.length) return;
+  $('#imp').close();
+  acao(async () => {
+    for (let i = 0; i < rows.length; i += 400) { const n = await API.inserir('transacoes', rows.slice(i, i + 400)); D.tx.push(...n); }
+    renderAll(); if (view === 'transacoes') renderTx();
+  }, rows.length + (rows.length === 1 ? ' gasto importado.' : ' gastos importados.') + (rows.some(r => catDe({loja:r.loja}) === 'pendente') ? ' Classifique os lugares novos no Início.' : ''));
 });
 
 // ---------- início ----------

@@ -77,7 +77,9 @@
 
   <div id="v-transacoes" hidden>
     <div class="box">
-      <h2>Transações</h2><p class="sub">Toque num gasto para editar. Mudar a categoria de um gasto do Apple Pay vale para todas as compras naquele lugar.</p>
+      <div class="tx-head"><h2>Transações</h2><button class="btn sec" type="button" id="impBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Importar fatura</button></div>
+      <input type="file" id="impFile" accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel" hidden>
+      <p class="sub">Toque num gasto para editar. Mudar a categoria de um gasto do Apple Pay vale para todas as compras naquele lugar. Compras online e parcelas entram por <b>Importar fatura</b> (CSV do Nubank ou do C6).</p>
       <div class="controls">
         <input id="q" type="search" placeholder="Buscar estabelecimento" aria-label="Buscar estabelecimento">
         <select id="fcat" aria-label="Filtrar categoria"></select>
@@ -141,6 +143,16 @@
   <label>Data<input id="fdt" type="date" required></label>
   <div class="acts"><button class="btn sec danger" type="button" id="del" hidden>Apagar</button><span style="flex:1"></span><button class="btn sec" type="button" id="cancel">Cancelar</button><button class="btn" type="submit" id="save">Salvar</button></div>
 </form></dialog>
+
+<dialog id="imp" class="imp">
+  <h2>Importar fatura</h2>
+  <p class="sub" id="impNome"></p>
+  <label class="field">Cartão desta fatura<select id="impCard"></select></label>
+  <p class="msg" id="impResumo"></p>
+  <button class="linkbtn" type="button" id="impTodos" style="align-self:flex-start;padding:0 0 6px;min-height:32px">Marcar ou desmarcar todos</button>
+  <div class="imp-lista" id="impLista"></div>
+  <div class="acts imp-acts"><button class="btn sec" type="button" id="impCancel">Cancelar</button><button class="btn" type="button" id="impOk">Importar</button></div>
+</dialog>
 
 <nav class="tabs" aria-label="Seções">
   <a href="#inicio" data-v="inicio"><svg viewBox="0 0 24 24"><path d="M4 10l8-6 8 6v10H4z"/><path d="M10 20v-5h4v5"/></svg>Início</a>

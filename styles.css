@@ -159,3 +159,16 @@ ol.steps{margin:6px 0 0;padding-left:20px;font-size:15px}ol.steps li{margin:6px 
 .cfg-row .x,.cfg-kh .x{width:40px;height:44px;border-radius:12px;border:0;background:var(--soft);color:var(--mute);cursor:pointer;font-size:20px;line-height:1}
 .cfg-kh{display:flex;align-items:center;justify-content:space-between;margin-top:6px}.cfg-kh .x{height:36px}
 .empty a{color:var(--mel);font-weight:700}
+.tx-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:2px}
+.tx-head .btn{display:inline-flex;align-items:center;gap:6px;padding:0 14px}
+.tx-head .btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+dialog.imp{width:min(560px,94vw);max-height:90dvh;display:flex;flex-direction:column}
+dialog.imp:not([open]){display:none}
+.imp-lista{overflow-y:auto;max-height:46dvh;margin:0 -4px;padding:0 4px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.imp-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.imp-row:last-child{border-bottom:0}
+.imp-row input{width:22px;height:22px;flex:none;accent-color:var(--mel)}
+.imp-row .av{width:34px;height:34px}.imp-row .av svg{width:17px;height:17px}
+.imp-row.off .grow,.imp-row.off .amt,.imp-row.off .av{opacity:.45}
+.imp-row .tag{margin-left:4px}
+.imp-acts{margin-top:12px}.imp-acts .btn{flex:1;white-space:nowrap}
