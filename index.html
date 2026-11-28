@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#FFC62B">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Cota">
+<title>Cota</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="sym" viewBox="10 10 80 80"><path d="M71.2 28.8A30 30 0 1 0 71.2 71.2" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round"/><circle cx="50" cy="50" r="9.5" fill="currentColor"/></symbol></svg>
+
+<!-- ============ LOGIN ============ -->
+<section class="login" id="login" hidden>
+  <div>
+    <div class="brand"><svg aria-hidden="true"><use href="#sym"/></svg><div><b>Cota</b><small>Seu dinheiro, cota por cota.</small></div></div>
+    <div class="box">
+      <h2 id="loginT">Entrar</h2>
+      <p class="sub" id="loginS">Use o e-mail e a senha da sua conta Cota.</p>
+      <form id="loginF">
+        <label class="field">E-mail<input id="le" type="email" autocomplete="username" required></label>
+        <label class="field">Senha<input id="lp" type="password" autocomplete="current-password" minlength="6" required></label>
+        <p class="msg" id="loginMsg" hidden></p>
+        <button class="btn wide" type="submit" id="loginB">Entrar</button>
+      </form>
+      <button class="linkbtn" type="button" id="loginToggle">Ainda não tenho conta</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ APP ============ -->
+<div id="app" hidden>
+<header><div class="wrap">
+  <div class="hi"><svg class="me" aria-label="Cota"><use href="#sym"/></svg><div><p id="greet">Olá,</p><b id="nome">Arthur</b></div>
+    <span class="sync" id="sync"></span>
+    <button class="iconbtn" id="eye" type="button" aria-pressed="false" aria-label="Esconder valores"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path id="eyeSlash" d="M4 4l16 16" hidden/></svg></button></div>
+  <div class="months" id="months" role="group" aria-label="Escolher mês"></div>
+</div></header>
+
+<main><div class="wrap">
+  <div id="v-inicio" class="grid">
+    <div>
+      <div class="box">
+        <p class="hero-l" id="heroL">Gasto no mês</p>
+        <p class="big num v" id="heroV">R$ 0</p>
+        <p class="hero-l" id="heroS" style="margin-bottom:12px"></p>
+        <div class="track" aria-hidden="true"><i id="heroBar" style="width:0"></i></div>
+        <p class="finding" id="finding"></p>
+        <div class="stats" id="stats"></div>
+      </div>
+      <div class="box" id="novosS" hidden><h2>Lugares novos para classificar</h2><p class="sub">O app não reconheceu estes nomes. Classifique uma vez: daqui pra frente ele lança sozinho na cota certa.</p><div id="novos"></div></div>
+      <div class="box"><h2>Próximos vencimentos</h2><p class="sub">Toque no círculo quando pagar.</p><ul class="list" id="venc"></ul></div>
+      <div class="box"><h2 id="cashT">Dinheiro do mês</h2><p class="sub">O que entrou, o que sai em contas e faturas, e o que sobra.</p><div id="cash"></div></div>
+    </div>
+    <div>
+      <div class="box">
+        <h2>Ritmo do mês</h2>
+        <p class="sub">Se a linha cheia passa da tracejada, você está gastando mais rápido do que o orçamento permite.</p>
+        <div class="fig"><svg id="chart" role="img" aria-label="Gráfico do gasto acumulado no mês"></svg></div>
+        <div class="legend"><span style="--c:var(--mel)">Este mês</span><span style="--c:var(--ink)">Ritmo do orçamento</span><span style="--c:var(--ghost)">Mês anterior</span></div>
+      </div>
+      <div class="box" id="alertsS"><h2>Atenção</h2><p class="sub">Cotas acima de 90% do limite.</p><div id="alerts"></div></div>
+      <div class="box"><h2>Cartões de crédito</h2><p class="sub" id="cardsSub"></p><div id="cards"></div></div>
+      <div class="box"><h2>Cotas</h2><p class="sub">Gasto, % do total e limite usado.</p><div class="rows" id="cats"></div></div>
+    </div>
+  </div>
+
+  <div id="v-transacoes" hidden>
+    <div class="box">
+      <h2>Transações</h2><p class="sub">Toque num gasto para editar. Mudar a categoria de um gasto do Apple Pay vale para todas as compras naquele lugar.</p>
+      <div class="controls">
+        <input id="q" type="search" placeholder="Buscar estabelecimento" aria-label="Buscar estabelecimento">
+        <select id="fcat" aria-label="Filtrar categoria"></select>
+      </div>
+      <div id="txs"></div>
+    </div>
+  </div>
+
+  <div id="v-relatorios" class="grid" hidden>
+    <div>
+      <div class="box"><h2>Últimos 6 meses</h2><p class="sub">Total gasto por mês; em vermelho, os meses que passaram do orçamento atual.</p><div class="hist" id="hist"></div></div>
+      <div class="box"><h2>Equilíbrio do mês</h2><p class="sub">Gastos essenciais (mercado, alimentação, transporte, saúde, estudos, assinaturas) contra os não essenciais.</p><div id="equil"></div></div>
+    </div>
+    <div>
+      <div class="box"><h2>Onde você mais gasta</h2><p class="sub">Os 6 lugares com maior valor no mês.</p><ul class="list" id="top"></ul></div>
+      <div class="box"><h2>Como os gastos entraram</h2><p class="sub">Quanto veio automático pelo Apple Pay e quanto de outras formas.</p><div id="fontes"></div></div>
+    </div>
+  </div>
+
+  <div id="v-metas" class="grid" hidden>
+    <div>
+      <div class="box"><h2 id="ringsT">Cotas do mês</h2><p class="sub">Quanto de cada limite já foi usado.</p><div class="rings" id="rings"></div></div>
+      <div class="box">
+        <h2>Orçamento e economia</h2><p class="sub">Primeiro objetivo: fechar o mês dentro do orçamento. Guardar vem depois.</p>
+        <div class="meta-row"><label for="guardar">Quero guardar por mês</label><input id="guardar" type="number" inputmode="decimal" min="0" step="50"></div>
+        <p class="finding" id="econ"></p>
+      </div>
+      <div class="box"><h2>Seu dinheiro</h2><p class="sub">Entradas, contas fixas e datas dos cartões.</p><div id="cfg"></div></div>
+    </div>
+    <div>
+      <div class="box">
+        <h2>Limites por cota</h2><p class="sub">Quanto você quer gastar no máximo por mês em cada cota.</p>
+        <div id="metas"></div>
+        <div class="meta-row"><label><b>Total das cotas</b></label><b class="num v" id="metaTot"></b></div>
+      </div>
+      <div class="box"><h2>Recorrentes</h2><p class="sub">Assinaturas e gastos fixos no cartão: entram sozinhos todo mês, no dia da cobrança.</p><div id="recs"></div>
+        <form class="rec-add" id="recF">
+          <input id="rn" placeholder="Nome (ex.: Netflix)" maxlength="60" required aria-label="Nome">
+          <input id="rv" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="Valor" required aria-label="Valor">
+          <input id="rd" type="number" inputmode="numeric" min="1" max="31" placeholder="Dia" required aria-label="Dia da cobrança">
+          <select id="rc" aria-label="Categoria"></select>
+          <select id="rk" aria-label="Cartão"></select>
+          <span></span>
+          <button class="btn" type="submit">Adicionar recorrente</button>
+        </form>
+      </div>
+      <div class="box"><h2>Atalho do Apple Pay</h2><p class="sub">É a chave que o Atalho do iPhone usa para mandar cada pagamento para cá. Guarde só com você.</p><div id="atalho"></div></div>
+      <div class="box"><h2>Conta</h2><p class="sub" id="conta"></p><button class="btn sec" type="button" id="sair">Sair</button></div>
+    </div>
+  </div>
+  <p class="note" id="rodape">Cota · seus dados ficam no seu banco Supabase, visíveis só para você.</p>
+</div></main>
+
+<dialog id="dlg"><form id="frm" method="dialog">
+  <h2 id="dlgT">Novo gasto</h2>
+  <label>Valor (R$)<input id="fv" type="number" inputmode="decimal" step="0.01" min="0.01" required></label>
+  <label>Estabelecimento<input id="fd" type="text" required maxlength="80"></label>
+  <label>Categoria<select id="fc"></select></label>
+  <label>Pago com<select id="fk"></select></label>
+  <label>Data<input id="fdt" type="date" required></label>
+  <div class="acts"><button class="btn sec danger" type="button" id="del" hidden>Apagar</button><span style="flex:1"></span><button class="btn sec" type="button" id="cancel">Cancelar</button><button class="btn" type="submit" id="save">Salvar</button></div>
+</form></dialog>
+
+<nav class="tabs" aria-label="Seções">
+  <a href="#inicio" data-v="inicio"><svg viewBox="0 0 24 24"><path d="M4 10l8-6 8 6v10H4z"/><path d="M10 20v-5h4v5"/></svg>Início</a>
+  <a href="#transacoes" data-v="transacoes"><svg viewBox="0 0 24 24"><path d="M4 8h14l-3-3M20 16H6l3 3"/></svg>Transações</a>
+  <span class="plus"><button type="button" id="fab" aria-label="Lançar gasto"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></span>
+  <a href="#relatorios" data-v="relatorios"><svg viewBox="0 0 24 24"><path d="M6 20V12M12 20V5M18 20v-9"/></svg>Relatórios</a>
+  <a href="#metas" data-v="metas"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/></svg>Metas</a>
+</nav>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="config.js"></script>
+<script src="api.js"></script>
+<script src="app.js"></script>
+<script>
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(function () {});
+}
+</script>
+</body>
+</html>
