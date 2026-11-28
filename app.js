@@ -103,14 +103,22 @@ function txBase(t) {
   const [y, m, d] = t.data.split('-').map(Number);
   return {id:t.id, y, m:m - 1, d, v:+t.valor, loja:t.loja, categoria:t.categoria, cartao:cartaoCfg(t.cartao), fonte:t.fonte, parcela:t.parcela};
 }
+// nomes parecidos: "STONE*SAVE MERCADO" ~ "Save", "Netflix" ~ "NETFLIX.COM"
+const parecido = (a, b) => { a = sem(pretty(a)); b = sem(pretty(b)); if (a.length < 3 || b.length < 3) return false; return a.includes(b) || b.includes(a) || (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5)); };
+const diasEntre = (a, b) => Math.round(Math.abs(new Date(a + 'T12:00:00') - new Date(b + 'T12:00:00')) / 864e5);
 function recVirtuais() {
-  const out = [];
+  const out = [], hojeISO = iso(T.getFullYear(), T.getMonth(), NOWD);
   for (const r of D.recs) {
-    if (!r.ativo) continue;
-    const [iy, im] = r.inicio.split('-').map(Number);
-    for (let i = Math.max(mi(iy, im - 1), NOWI - 13); i <= NOWI; i++) {
-      const [y, m] = ym(i), d = Math.min(r.dia, dim(y, m));
+    if (!r.ativo && !r.fim) continue;               // removido antes de existir "fim": some de vez
+    const [iy, im] = r.inicio.split('-').map(Number), fimI = r.fim ? mi(...r.fim.split('-').map(Number).slice(0, 2).map((x, k) => k ? x - 1 : x)) : NOWI;
+    for (let i = Math.max(mi(iy, im - 1), NOWI - 13); i <= Math.min(NOWI, fimI); i++) {
+      const [y, m] = ym(i), d = Math.min(r.dia, dim(y, m)), quando = iso(y, m, d);
       if (i === NOWI && d > NOWD) continue;
+      if (r.fim && quando > r.fim) continue;
+      // a cobrança de verdade (fatura ou Apple Pay) substitui a recorrente "esperada" daquele mês
+      const real = D.tx.some(t => t.fonte !== 'recorrente' && t.data.slice(0, 7) === key(y, m) && cartaoCfg(t.cartao) === cartaoCfg(r.cartao) &&
+        (parecido(t.loja, r.nome) || (Math.abs(+t.valor - +r.valor) < 0.005 && diasEntre(t.data, quando) <= 3)));
+      if (real) continue;
       out.push({id:'rec-' + r.id + '-' + i, rec:r.id, y, m, d, v:+r.valor, loja:r.nome, categoria:r.categoria, cartao:cartaoCfg(r.cartao), fonte:'recorrente'});
     }
   }
@@ -308,7 +316,8 @@ function renderMetas() {
       `<p class="sub" style="margin-top:8px">Use o nome do banco no cartão: o app liga os pagamentos do Apple Pay pelo nome. Fecha dia 31 = último dia do mês.</p>`;
   }
   if (!editing('#guardar')) $('#guardar').value = cfg().guardar || 0;
-  $('#recs').innerHTML = D.recs.length ? D.recs.map(r => `<div class="rec-row"><span class="av" style="--c:${CAT[r.categoria] ? CAT[r.categoria].c : '#888'}">${icon(r.categoria)}</span><span class="grow">${esc(r.nome)}<small>dia ${r.dia} · ${esc(r.cartao)} · ${esc((CAT[r.categoria] || CAT.outros).nome)}</small></span><span class="amt">${V(brl.format(+r.valor))}</span><button class="x" type="button" data-rec="${esc(r.id)}" aria-label="Remover ${esc(r.nome)}">×</button></div>`).join('') : '<p class="empty" style="padding:4px 0">Nenhum recorrente ainda.</p>';
+  const ativos = D.recs.filter(r => r.ativo);
+  $('#recs').innerHTML = ativos.length ? ativos.map(r => `<div class="rec-row"><span class="av" style="--c:${CAT[r.categoria] ? CAT[r.categoria].c : '#888'}">${icon(r.categoria)}</span><span class="grow">${esc(r.nome)}<small>dia ${r.dia} · ${esc(r.cartao)} · ${esc((CAT[r.categoria] || CAT.outros).nome)}</small></span><span class="amt">${V(brl.format(+r.valor))}</span><button class="x" type="button" data-rec="${esc(r.id)}" aria-label="Remover ${esc(r.nome)}">×</button></div>`).join('') : '<p class="empty" style="padding:4px 0">Nenhum recorrente ainda.</p>';
   if (!editing('#recF')) { $('#rc').innerHTML = catOpts('assinaturas'); $('#rk').innerHTML = cardOpts(cartao1()); }
   renderAtalho(); renderPush();
   $('#conta').textContent = 'Conectado como ' + ((API.sessao() && API.sessao().user && API.sessao().user.email) || '—') + '.';
@@ -515,7 +524,8 @@ $('#recs').addEventListener('click', e => {
   const b = e.target.closest('[data-rec]'); if (!b) return;
   if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '?'; b.classList.add('danger'); toast('Toque de novo para remover.'); setTimeout(() => { if (b.isConnected) { b.dataset.confirm = ''; b.textContent = '×'; b.classList.remove('danger'); } }, 3000); return; }
   const id = b.dataset.rec;
-  acao(async () => { await API.alterar('recorrentes', 'id=eq.' + id, {ativo:false}); D.recs = D.recs.filter(r => r.id !== id); renderAll(); renderMetas(); }, 'Recorrente removido.');
+  const fim = iso(T.getFullYear(), T.getMonth(), NOWD);
+  acao(async () => { await API.alterar('recorrentes', 'id=eq.' + id, {ativo:false, fim}); const r = D.recs.find(x => x.id === id); if (r) { r.ativo = false; r.fim = fim; } renderAll(); renderMetas(); }, 'Recorrente encerrado. Os meses anteriores continuam com ele.');
 });
 $('#atalho').addEventListener('click', e => {
   const c = e.target.closest('[data-copy]');
@@ -615,19 +625,50 @@ function interpretar(linhas) {
   return out;
 }
 let IMP = [];
-function renderImp() {
-  const k = $('#impCard').value, ex = new Set(D.tx.map(t => t.data + '|' + (+t.valor).toFixed(2)));
-  IMP.forEach(r => { r.dup = ex.has(r.data + '|' + r.valor.toFixed(2)); });
-  const marcados = IMP.filter(r => r.on), tot = marcados.reduce((s, r) => s + r.valor, 0);
-  $('#impResumo').innerHTML = `<b>${marcados.length}</b> de ${IMP.length} para importar · ${V(brl.format(tot))} no ${esc(k)}` +
-    (IMP.some(r => r.dup) ? ` · ${IMP.filter(r => r.dup).length} já estavam no app` : '') + (IMP.some(r => r.credito) ? ` · ${IMP.filter(r => r.credito).length} pagamentos/estornos ignorados` : '');
+// Compara cada linha da fatura com o que já está no app.
+//  dup      = mesmo valor, mesmo cartão, mesma data (Apple Pay: ±1 dia) e nome parecido → já existe
+//  provavel = mesmo valor, cartão e data, mas nome diferente → provavelmente a mesma compra (Apple Pay x banco)
+//  parcelado= "Parcela 1/N" de uma compra que o Apple Pay registrou com o valor cheio → ajusta para a 1ª parcela
+// Cada gasto do app só "cancela" uma linha da fatura, então compras iguais no mesmo dia não somem.
+function classificarImp(k, padrao) {
+  const usados = new Set();
+  for (const r of IMP) {
+    r.status = r.credito ? 'credito' : 'novo'; r.alvo = null;
+    if (r.credito) { if (padrao) r.on = false; continue; }
+    const mesmo = t => !usados.has(t.id) && cartaoCfg(t.cartao) === k;
+    const np = r.parcela && /^1\//.test(r.parcela) ? +r.parcela.split('/')[1] : 0;
+    if (np > 1) {
+      const t = D.tx.find(t => mesmo(t) && t.fonte === 'aprox' && !t.parcela && diasEntre(t.data, r.data) <= 2 && Math.abs(+t.valor - r.valor * np) <= Math.max(1, np * 0.05));
+      if (t) { r.status = 'parcelado'; r.alvo = t; usados.add(t.id); if (padrao) r.on = true; continue; }
+    }
+    const cand = D.tx.filter(t => mesmo(t) && Math.abs(+t.valor - r.valor) < 0.005 && diasEntre(t.data, r.data) <= (t.fonte === 'aprox' ? 1 : 0));
+    const forte = cand.find(t => parecido(t.loja, r.loja) || (r.parcela && t.parcela === r.parcela));
+    const t = forte || cand.find(t => t.fonte === 'aprox');
+    if (t) { r.status = forte ? 'dup' : 'provavel'; r.alvo = t; usados.add(t.id); }
+    if (padrao) r.on = r.status === 'novo';
+  }
+}
+function renderImp(padrao) {
+  const k = $('#impCard').value;
+  classificarImp(k, padrao);
+  const marcados = IMP.filter(r => r.on), tot = marcados.reduce((s, r) => s + r.valor, 0), conta = s => IMP.filter(r => r.status === s).length;
+  $('#impResumo').innerHTML = `<b>${marcados.length}</b> de ${IMP.length} marcados · ${V(brl.format(tot))} no ${esc(k)}` +
+    (conta('dup') ? ` · ${conta('dup')} já estavam no app` : '') + (conta('provavel') ? ` · ${conta('provavel')} provavelmente já entraram pelo Apple Pay (confira)` : '') +
+    (conta('parcelado') ? ` · ${conta('parcelado')} compra(s) parcelada(s) do Apple Pay serão ajustadas para a 1ª parcela` : '') +
+    (conta('credito') ? ` · ${conta('credito')} pagamentos/estornos ignorados` : '');
   $('#impLista').innerHTML = IMP.map((r, i) => {
     const cat = catDe({loja:r.loja, categoria:null}), [y, m, d] = r.data.split('-');
-    const tag = r.credito ? '<span class="tag">pagamento/estorno</span>' : r.dup ? '<span class="tag">já existe</span>' : cat === 'pendente' ? '<span class="tag">a classificar</span>' : '';
-    return `<label class="imp-row${r.on ? '' : ' off'}"><input type="checkbox" data-i="${i}"${r.on ? ' checked' : ''}><span class="av" style="--c:${CAT[cat].c}">${icon(cat)}</span><span class="grow">${esc(pretty(r.loja))}${r.parcela ? ' <small style="display:inline">' + esc(r.parcela) + '</small>' : ''}<small>${d}/${m} · ${esc(CAT[cat].nome)} ${tag}</small></span><span class="amt">${V(brl.format(r.valor))}</span></label>`;
+    const al = r.alvo ? esc(nome({loja:r.alvo.loja, fonte:r.alvo.fonte})) + ' em ' + r.alvo.data.slice(8, 10) + '/' + r.alvo.data.slice(5, 7) : '';
+    const tag = r.status === 'credito' ? '<span class="tag">pagamento/estorno</span>'
+      : r.status === 'dup' ? `<span class="tag">já existe: ${al}</span>`
+      : r.status === 'provavel' ? `<span class="tag warn">provável duplicado: ${al}</span>`
+      : r.status === 'parcelado' ? `<span class="tag ap">ajusta ${al} (${V(brl.format(+r.alvo.valor))}) para a 1ª parcela</span>`
+      : cat === 'pendente' ? '<span class="tag">a classificar</span>' : '';
+    return `<label class="imp-row${r.on ? '' : ' off'}"><input type="checkbox" data-i="${i}"${r.on ? ' checked' : ''}${r.status === 'credito' ? ' disabled' : ''}><span class="av" style="--c:${CAT[cat].c}">${icon(cat)}</span><span class="grow">${esc(pretty(r.loja))}${r.parcela ? ' <small style="display:inline">' + esc(r.parcela) + '</small>' : ''}<small>${d}/${m} · ${esc(CAT[cat].nome)} ${tag}</small></span><span class="amt">${V(brl.format(r.valor))}</span></label>`;
   }).join('');
-  $('#impOk').textContent = marcados.length ? 'Importar ' + marcados.length + (marcados.length === 1 ? ' gasto' : ' gastos') : 'Nada para importar';
-  $('#impOk').disabled = !marcados.length;
+  const n = marcados.length;
+  $('#impOk').textContent = n ? 'Importar ' + n + (n === 1 ? ' gasto' : ' gastos') : 'Nada para importar';
+  $('#impOk').disabled = !n;
 }
 $('#impBtn').addEventListener('click', () => $('#impFile').click());
 $('#impFile').addEventListener('change', async e => {
@@ -638,24 +679,26 @@ $('#impFile').addEventListener('change', async e => {
     const ks = Object.keys(cfg().cartoes), nm = sem(f.name + ' ' + txt.slice(0, 300));
     const guess = ks.find(k => nm.includes(sem(k))) || (/datadecompra|finaldocartao/.test(nm) ? ks.find(k => /c6/.test(sem(k))) : null) || ks[0] || 'Pix';
     $('#impCard').innerHTML = cardOpts(guess);
-    const ex = new Set(D.tx.map(t => t.data + '|' + (+t.valor).toFixed(2)));
-    IMP.forEach(r => { r.on = !r.credito && !ex.has(r.data + '|' + r.valor.toFixed(2)); });
-    $('#impNome').textContent = f.name; renderImp();
+    $('#impNome').textContent = f.name; renderImp(true);
     try { $('#imp').showModal(); } catch (err) { $('#imp').setAttribute('open', ''); }
   } catch (err) { toast(err.message || 'Não consegui ler o arquivo.', true); }
 });
-$('#impCard').addEventListener('change', renderImp);
-$('#impLista').addEventListener('change', e => { const c = e.target.closest('input[data-i]'); if (!c) return; IMP[+c.dataset.i].on = c.checked; renderImp(); });
-$('#impTodos').addEventListener('click', () => { const novo = !IMP.filter(r => !r.credito).every(r => r.on); IMP.forEach(r => { if (!r.credito) r.on = novo && !r.dup; }); renderImp(); });
+$('#impCard').addEventListener('change', () => renderImp(true));
+$('#impLista').addEventListener('change', e => { const c = e.target.closest('input[data-i]'); if (!c) return; IMP[+c.dataset.i].on = c.checked; renderImp(false); });
+$('#impTodos').addEventListener('click', () => { const alvo = IMP.filter(r => r.status === 'novo' || r.status === 'parcelado'), novo = !alvo.every(r => r.on); alvo.forEach(r => { r.on = novo; }); renderImp(false); });
 $('#impCancel').addEventListener('click', () => $('#imp').close());
 $('#impOk').addEventListener('click', () => {
-  const k = $('#impCard').value, rows = IMP.filter(r => r.on).map(r => ({data:r.data, valor:r.valor, loja:r.loja, cartao:k, fonte:k === 'Pix' ? 'pix' : 'banco', parcela:r.parcela}));
-  if (!rows.length) return;
+  const k = $('#impCard').value, marc = IMP.filter(r => r.on && r.status !== 'credito');
+  const ajustes = marc.filter(r => r.status === 'parcelado');
+  const rows = marc.filter(r => r.status !== 'parcelado').map(r => ({data:r.data, valor:r.valor, loja:r.loja, cartao:k, fonte:k === 'Pix' ? 'pix' : 'banco', parcela:r.parcela}));
+  if (!rows.length && !ajustes.length) return;
   $('#imp').close();
   acao(async () => {
+    for (const r of ajustes) { const [n] = await API.alterar('transacoes', 'id=eq.' + r.alvo.id, {valor:r.valor, parcela:r.parcela}); Object.assign(r.alvo, n || {valor:r.valor, parcela:r.parcela}); }
     for (let i = 0; i < rows.length; i += 400) { const n = await API.inserir('transacoes', rows.slice(i, i + 400)); D.tx.push(...n); }
     renderAll(); if (view === 'transacoes') renderTx();
-  }, rows.length + (rows.length === 1 ? ' gasto importado.' : ' gastos importados.') + (rows.some(r => catDe({loja:r.loja}) === 'pendente') ? ' Classifique os lugares novos no Início.' : ''));
+  }, (rows.length ? rows.length + (rows.length === 1 ? ' gasto importado' : ' gastos importados') : 'Nenhum gasto novo') +
+     (ajustes.length ? ' · ' + ajustes.length + ' parcelado(s) ajustado(s)' : '') + '.' + (rows.some(r => catDe({loja:r.loja}) === 'pendente') ? ' Classifique os lugares novos no Início.' : ''));
 });
 
 // ---------- início ----------

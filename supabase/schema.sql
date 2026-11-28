@@ -56,6 +56,8 @@ create table if not exists public.recorrentes (
   inicio    date not null default date_trunc('month', now())::date,
   ativo     boolean not null default true
 );
+-- "fim": até quando a recorrente valeu (remover não apaga o histórico)
+alter table public.recorrentes add column if not exists fim date;
 
 -- Chave secreta do Atalho do Apple Pay (uma por usuário)
 create table if not exists public.atalho_tokens (
@@ -136,15 +138,15 @@ $$;
 create or replace function public.cat_auto(p_loja text)
 returns text language sql immutable as $$
   select case
-    when u ~ 'AMAZON|MERCADOLIVRE|MERCADO LIVRE|MAGALU|MAGAZINE|SHOPEE|SHEIN|RENNER|RIACHUELO|C&A|ZARA|NETSHOES|CENTAURO|DECATHLON' then 'compras'
-    when u ~ 'IFOOD|RAPPI|ZE DELIVERY|AIQFOME' then 'delivery'
-    when u ~ 'UBER|^99 |99APP|99 TECNOLOGIA|POSTO|SHELL|IPIRANGA|PETROBRAS|ESTAPAR|ESTACIONA|METRO|SPTRANS|BILHETE' then 'transporte'
+    when u ~ 'AMAZON|MERCADOLIVRE|MERCADO LIVRE|MAGALU|MAGAZINE|SHOPEE|SHEIN|RENNER|RIACHUELO|C&A|ZARA|NETSHOES|CENTAURO|DECATHLON|KABUM|VIVARA|SEPHORA|CASIO|PANDORA|O BOTICARIO|BOTICARIO|NATURA' then 'compras'
+    when u ~ 'IFOOD|IFD\*|RAPPI|ZE DELIVERY|AIQFOME' then 'delivery'
+    when u ~ 'UBER|^99 |99APP|99 TECNOLOGIA|POSTO|SHELL|IPIRANGA|PETROBRAS|ESTAPAR|ESTACIONA|PARKING|\yPARK\y|METRO|SPTRANS|BILHETE|SEM PARAR|CONECTCAR|VELOE' then 'transporte'
     when u ~ 'DROGA|RAIA|FARMA|PANVEL|PACHECO|PAGUE MENOS|SMART ?FIT|ACADEMIA|BODYTECH|LABORAT|CLINICA' then 'saude'
-    when u ~ 'NETFLIX|SPOTIFY|APPLE\.COM|ICLOUD|DISNEY|PRIME VIDEO|MAX\.COM|HBO|YOUTUBE|DEEZER|GLOBOPLAY|CHATGPT|OPENAI|CLAUDE|ANTHROPIC' then 'assinaturas'
+    when u ~ 'NETFLIX|SPOTIFY|APPLE\.COM|ICLOUD|DISNEY|PRIME VIDEO|MAX\.COM|HBO|YOUTUBE|DEEZER|GLOBOPLAY|CHATGPT|OPENAI|CLAUDE|ANTHROPIC|GOOGLE.*ONE|GOOGLE \*YOUTUBE|AMAZON PRIME|PRIMEVIDEO' then 'assinaturas'
     when u ~ 'CANTINA|BOMBON|DOCE|PADARIA|PANIF|LANCH|CAFE|CAFÉ|STARBUCKS|SORVET|ACAI|AÇAI|CHOCOLAT|CACAU SHOW|KOPENHAGEN' then 'lanches'
     when u ~ 'MERCAD|CARREFOUR|PAO DE ACUCAR|PÃO DE AÇÚCAR|HORTI|ATACAD|ASSAI|OXXO|MINUTO|EXTRA|DIA BRASIL|SONDA|ST MARCHE|EMPORIO|HIROTA' then 'mercado'
     when u ~ 'REST|GRILL|BURGER|BURGUER|PIZZ|SUSHI|\yBAR\y|CHOPP|CHURRASC|COZINHA|BISTRO|OUTBACK|MADERO|MCDONALD|MC DONALD|BK |BURGER KING|SUBWAY|HABIB|SPOLETO|COCO BAMBU' then 'alimentacao'
-    when u ~ 'CINE|SYMPLA|INGRESSO|TEATRO|EVENTIM|SHOW|PARQUE' then 'lazer'
+    when u ~ 'CINE|SYMPLA|INGRESSO|TEATRO|EVENTIM|SHOW|PARQUE|AIRBNB|DECOLAR|BOOKING|HOTEL|POUSADA|STEAM|PLAYSTATION|XBOX|NINTENDO|GAMES' then 'lazer'
     when u ~ 'LIVRARIA|PAPELARIA|KALUNGA|EDUCACAO|EDUCAÇÃO|CURSO|SANAR|MEDCEL|MEDWAY|ESTRATEGIA|AFYA' then 'estudos'
   end from (select upper(coalesce(p_loja, '')) as u) x
 $$;
@@ -218,8 +220,13 @@ begin
   with g as (
     select valor, cat_de(uid, loja, categoria) as c from transacoes where user_id = uid and data between ini and hoje
     union all
-    select valor, categoria from recorrentes
-      where user_id = uid and ativo and inicio <= hoje and least(dia, ult) <= extract(day from hoje)::int
+    select r.valor, r.categoria from recorrentes r
+      where r.user_id = uid and (r.ativo or r.fim is not null) and r.inicio <= hoje
+        and (r.fim is null or r.fim >= make_date(extract(year from hoje)::int, extract(month from hoje)::int, least(r.dia, ult)))
+        and least(r.dia, ult) <= extract(day from hoje)::int
+        -- se a cobrança real já entrou neste mês, não conta a recorrente de novo
+        and not exists (select 1 from transacoes t2 where t2.user_id = uid and t2.data between ini and hoje and t2.fonte <> 'recorrente'
+                        and (t2.valor = r.valor or upper(t2.loja) like '%' || upper(r.nome) || '%'))
   )
   select coalesce(sum(valor), 0), coalesce(sum(valor) filter (where c = cat), 0) into gasto, g_cat from g;
 
@@ -236,7 +243,7 @@ begin
 
   titulo := coalesce(alerta, brl(val) || ' · ' || nome_loja);
   corpo := case when alerta is not null then brl(val) || ' em ' || nome_loja || ' (' || car || ').' || E'\n' else '' end
-    || case when cats ? cat then (cats->>cat) || ': ' || brl(g_cat, false) || coalesce(' de ' || brl(lim_cat, false), '') || '. '
+    || case when cats ? cat then (cats->>cat) || ': ' || brl(g_cat, false) || case when lim_cat is not null then ' de ' || brl(lim_cat, false) else '' end || '. '
             else 'Toque para classificar este lugar. ' end
     || meses[extract(month from hoje)::int] || ': ' || brl(gasto, false)
     || case when orc is null then ' no mês.'

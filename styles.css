@@ -172,3 +172,4 @@ dialog.imp:not([open]){display:none}
 .imp-row.off .grow,.imp-row.off .amt,.imp-row.off .av{opacity:.45}
 .imp-row .tag{margin-left:4px}
 .imp-acts{margin-top:12px}.imp-acts .btn{flex:1;white-space:nowrap}
+.tag.warn{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn)}
